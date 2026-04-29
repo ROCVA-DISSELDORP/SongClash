@@ -2,10 +2,6 @@ import { createServerClient, type CookieOptions } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 
 export async function middleware(request: NextRequest) {
-  // Dev bypass: skip all auth checks when NEXT_PUBLIC_SKIP_AUTH is set
-  if (process.env.NEXT_PUBLIC_SKIP_AUTH === "true") {
-    return NextResponse.next({ request });
-  }
   let supabaseResponse = NextResponse.next({ request });
 
   const supabase = createServerClient(

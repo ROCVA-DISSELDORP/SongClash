@@ -27,15 +27,21 @@ export default function CreateRoomButton({ userId }: CreateRoomButtonProps) {
       .single();
 
     if (error || !data) {
-      setError("Kon geen room aanmaken. Probeer het opnieuw.");
+      setError(error?.message ?? "Kon geen room aanmaken. Probeer het opnieuw.");
       setLoading(false);
       return;
     }
 
     // Auto-join as participant
-    await supabaseRef.current!
+    const { error: participantError } = await supabaseRef.current!
       .from("participants")
       .insert({ room_id: data.id, user_id: userId });
+
+    if (participantError) {
+      setError(participantError.message);
+      setLoading(false);
+      return;
+    }
 
     router.push(`/room/${data.id}`);
   };

@@ -116,7 +116,7 @@ export function useRoom(
     return () => {
       supabase.removeChannel(roomChannel);
     };
-  }, [initialRoom.id, supabase]);
+  }, [initialRoom.id]);
 
   // Remove self from room on browser unload
   useEffect(() => {

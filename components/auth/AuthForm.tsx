@@ -63,7 +63,7 @@ export default function AuthForm({ redirectTo = "/dashboard" }: AuthFormProps) {
         redirectTo: `${window.location.origin}/auth/callback?next=${redirectTo}`,
         scopes:
           provider === "spotify"
-            ? "streaming user-read-playback-state user-modify-playback-state user-read-currently-playing user-read-email"
+            ? "streaming user-read-playback-state user-modify-playback-state user-read-currently-playing user-read-email user-read-private user-library-read"
             : undefined,
       },
     });

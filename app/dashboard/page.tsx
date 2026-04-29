@@ -1,22 +1,19 @@
 import { createClient } from "@/lib/supabase/server";
+import { ensureProfile } from "../../lib/supabase/ensureProfile";
 import { redirect } from "next/navigation";
 import Link from "next/link";
 import CreateRoomButton from "@/components/room/CreateRoomButton";
 import JoinRoomForm from "@/components/room/JoinRoomForm";
-import { MOCK_PROFILE, MOCK_USER_ID } from "@/lib/mock/data";
 
 export const metadata = { title: "Dashboard – SongClash" };
 
 export default async function DashboardPage() {
-  const skipAuth = process.env.NEXT_PUBLIC_SKIP_AUTH === "true";
-  const userId = skipAuth ? MOCK_USER_ID : null;
-  const profile = skipAuth ? MOCK_PROFILE : null;
+  const supabase = await createClient();
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user) redirect("/auth/login");
 
-  if (!skipAuth) {
-    const supabase = await createClient();
-    const { data: { user } } = await supabase.auth.getUser();
-    if (!user) redirect("/auth/login");
-  }
+  const userId = user.id;
+  const profile = await ensureProfile(supabase, user);
 
   return (
     <main className="min-h-screen bg-surface text-white p-6 max-w-2xl mx-auto">
@@ -29,7 +26,7 @@ export default async function DashboardPage() {
         </Link>
         <div className="flex items-center gap-3">
           <span className="text-white/60 text-sm">
-            {profile?.username ?? "demo_user"}
+            {profile?.username ?? user.email ?? "gebruiker"}
           </span>
           <SignOutButton />
         </div>
@@ -39,7 +36,7 @@ export default async function DashboardPage() {
         <h2 className="text-xl font-bold">Speel mee</h2>
 
         {/* Create room */}
-        <CreateRoomButton userId={userId ?? MOCK_USER_ID} />
+        <CreateRoomButton userId={userId} />
 
         {/* Join via link */}
         <div className="bg-surface-raised rounded-2xl p-6 space-y-3">

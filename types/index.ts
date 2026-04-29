@@ -44,6 +44,8 @@ export interface Room {
   max_rounds: number;
   round_duration_ms: number;
   playlist_id: string | null;
+  skip_votes: string[];
+  is_paused: boolean;
   created_at: string;
 }
 

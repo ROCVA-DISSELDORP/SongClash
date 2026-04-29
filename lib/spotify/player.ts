@@ -17,6 +17,8 @@ export interface SpotifyPlayerOptions {
   /** Called when Spotify cannot play a track (not found / region restricted) */
   onTrackUnavailable: (uri: string) => void;
   onError: (msg: string) => void;
+  /** Called once the SDK player is ready and can accept play commands */
+  onReady?: () => void;
 }
 
 export class SpotifyWebPlayer {
@@ -56,6 +58,7 @@ export class SpotifyWebPlayer {
     this.player.addListener("ready", ({ device_id }) => {
       this.deviceId = device_id;
       this.resolveReady(device_id);
+      this.opts.onReady?.();
     });
 
     this.player.addListener("not_ready", ({ device_id }) => {
