@@ -1,7 +1,7 @@
 import { createClient } from "@/lib/supabase/server";
+import { ensureProfile } from "../../../lib/supabase/ensureProfile";
 import { redirect, notFound } from "next/navigation";
 import RoomClient from "@/components/room/RoomClient";
-import { MOCK_PROFILE, MOCK_PARTICIPANTS, MOCK_ROOM, MOCK_USER_ID } from "@/lib/mock/data";
 
 interface RoomPageProps {
   params: Promise<{ id: string }>;
@@ -9,20 +9,6 @@ interface RoomPageProps {
 
 export default async function RoomPage({ params }: RoomPageProps) {
   const { id } = await params;
-  const skipAuth = process.env.NEXT_PUBLIC_SKIP_AUTH === "true";
-
-  if (skipAuth) {
-    // Show lobby preview with mock data
-    const mockRoom = { ...MOCK_ROOM, id };
-    return (
-      <RoomClient
-        initialRoom={mockRoom}
-        initialParticipants={MOCK_PARTICIPANTS.map((p) => ({ ...p, room_id: id }))}
-        currentUserId={MOCK_USER_ID}
-        currentUserProfile={MOCK_PROFILE}
-      />
-    );
-  }
 
   const supabase = await createClient();
 
@@ -33,6 +19,8 @@ export default async function RoomPage({ params }: RoomPageProps) {
   if (!user) {
     redirect(`/auth/login?redirect=/room/${id}`);
   }
+
+  const profile = await ensureProfile(supabase, user);
 
   // Fetch room
   const { data: room } = await supabase
@@ -53,13 +41,6 @@ export default async function RoomPage({ params }: RoomPageProps) {
     .from("participants")
     .select("*, profile:profiles(username, avatar_url)")
     .eq("room_id", id);
-
-  // Fetch current user profile
-  const { data: profile } = await supabase
-    .from("profiles")
-    .select("*")
-    .eq("id", user.id)
-    .single();
 
   return (
     <RoomClient

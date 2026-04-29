@@ -1,10 +1,31 @@
 "use client";
 
-import { useState, useRef } from "react";
+import { useEffect, useState, useRef } from "react";
 import Image from "next/image";
 import { Room, Participant, Profile } from "@/types";
 import { createClient } from "@/lib/supabase/client";
 import type { SupabaseClient } from "@supabase/supabase-js";
+
+const CURATED_PLAYLISTS = [
+  { id: "37i9dQZF1DXcBWIGoYBM5M", name: "Today's Top Hits", label: "🔥 Top Hits" },
+  { id: "37i9dQZEVXbMDoHDwVN2tF", name: "Top 50 - Global", label: "🌍 Top 50 Global" },
+  { id: "37i9dQZF1DX5Ejj0EkURtP", name: "All Out 2010s", label: "📱 2010s" },
+  { id: "37i9dQZF1DX4o1oenSJRJd", name: "All Out 2000s", label: "💿 2000s" },
+  { id: "37i9dQZF1DXbTxeAdrVG2l", name: "All Out 90s", label: "📼 90s" },
+  { id: "37i9dQZF1DX4UtSsGT1Sbe", name: "All Out 80s", label: "🕺 80s" },
+  { id: "37i9dQZF1DXbFeCZpLqLdI", name: "Hot Hits NL", label: "🇳🇱 Hot Hits NL" },
+  { id: "37i9dQZF1DWUa8ZRTfalHk", name: "Pop Rising", label: "🌟 Pop Rising" },
+] as const;
+
+/** Extract Spotify playlist ID from a URL, URI, or raw ID. */
+function extractPlaylistId(input: string): string | null {
+  const urlMatch = input.match(/playlist\/([A-Za-z0-9]+)/);
+  if (urlMatch) return urlMatch[1];
+  const uriMatch = input.match(/spotify:playlist:([A-Za-z0-9]+)/);
+  if (uriMatch) return uriMatch[1];
+  if (/^[A-Za-z0-9]{22}$/.test(input.trim())) return input.trim();
+  return null;
+}
 
 interface LobbyProps {
   room: Room;
@@ -26,13 +47,13 @@ export default function Lobby({
   const [starting, setStarting] = useState(false);
   const [copied, setCopied] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
-  const inviteUrl =
-    typeof window !== "undefined"
-      ? `${window.location.origin}/room/${room.id}`
-      : `/room/${room.id}`;
+  const [selectedPlaylistId, setSelectedPlaylistId] = useState<string>(CURATED_PLAYLISTS[0].id);
+  const [customPlaylistInput, setCustomPlaylistInput] = useState("");
+  const [customPlaylistError, setCustomPlaylistError] = useState<string | null>(null);
+  const invitePath = `/room/${room.id}`;
 
   const copyInvite = async () => {
+    const inviteUrl = `${window.location.origin}${invitePath}`;
     await navigator.clipboard.writeText(inviteUrl);
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
@@ -40,8 +61,8 @@ export default function Lobby({
 
   const toggleReady = async () => {
     const me = participants.find((p) => p.user_id === currentUserId);
-    if (!me) return;
-    await supabase
+    if (!me || !supabaseRef.current) return;
+    await supabaseRef.current
       .from("participants")
       .update({ is_ready: !me.is_ready })
       .eq("room_id", room.id)
@@ -52,17 +73,13 @@ export default function Lobby({
     setStarting(true);
     setError(null);
 
-    const res = await fetch(
-      `${process.env.NEXT_PUBLIC_SUPABASE_URL}/functions/v1/start-game`,
-      {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${(await supabaseRef.current!.auth.getSession()).data.session?.access_token}`,
-        },
-        body: JSON.stringify({ room_id: room.id }),
-      }
-    );
+    const res = await fetch("/api/start-game", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ room_id: room.id, playlist_id: selectedPlaylistId }),
+    });
 
     if (!res.ok) {
       const body = await res.json().catch(() => ({}));
@@ -73,8 +90,9 @@ export default function Lobby({
   };
 
   const me = participants.find((p) => p.user_id === currentUserId);
-  const allReady = participants.every((p) => p.is_ready);
-  const canStart = isHost && participants.length >= 2 && allReady;
+  const guests = participants.filter((p) => p.user_id !== room.host_id);
+  const allReady = guests.every((p) => p.is_ready);
+  const canStart = isHost && participants.length >= 1 && allReady;
 
   return (
     <main className="min-h-screen bg-surface text-white p-4 max-w-lg mx-auto space-y-6">
@@ -91,7 +109,7 @@ export default function Lobby({
         <p className="text-sm text-white/60 font-medium">Uitnodigingslink</p>
         <div className="flex gap-2">
           <code className="flex-1 bg-surface-overlay rounded-lg px-3 py-2 text-xs text-white/70 truncate">
-            {inviteUrl}
+            {invitePath}
           </code>
           <button
             onClick={copyInvite}
@@ -137,6 +155,67 @@ export default function Lobby({
         </p>
       )}
 
+      {/* Playlist picker – host only */}
+      {isHost && (
+        <div className="bg-surface-raised rounded-2xl p-4 space-y-3">
+          <p className="text-sm text-white/60 font-medium">Playlist kiezen</p>
+          <div className="grid grid-cols-2 gap-2">
+            {CURATED_PLAYLISTS.map((pl) => (
+              <button
+                key={pl.id}
+                onClick={() => {
+                  setSelectedPlaylistId(pl.id);
+                  setCustomPlaylistInput("");
+                  setCustomPlaylistError(null);
+                }}
+                className={`px-3 py-2 rounded-xl text-sm font-medium text-left transition-colors ${
+                  selectedPlaylistId === pl.id && !customPlaylistInput
+                    ? "bg-brand text-white"
+                    : "bg-surface-overlay hover:bg-surface text-white/70"
+                }`}
+              >
+                {pl.label}
+              </button>
+            ))}
+          </div>
+          <div className="space-y-1">
+            <p className="text-xs text-white/40">Of plak een Spotify playlist-link:</p>
+            <div className="flex gap-2">
+              <input
+                type="text"
+                value={customPlaylistInput}
+                onChange={(e) => {
+                  setCustomPlaylistInput(e.target.value);
+                  setCustomPlaylistError(null);
+                }}
+                placeholder="https://open.spotify.com/playlist/..."
+                className="flex-1 px-3 py-2 bg-surface-overlay border border-white/10 rounded-xl text-xs text-white placeholder-white/30 focus:outline-none focus:border-brand"
+              />
+              <button
+                onClick={() => {
+                  const id = extractPlaylistId(customPlaylistInput.trim());
+                  if (id) {
+                    setSelectedPlaylistId(id);
+                    setCustomPlaylistError(null);
+                  } else {
+                    setCustomPlaylistError("Ongeldige playlist-link.");
+                  }
+                }}
+                className="px-3 py-2 bg-surface-overlay hover:bg-surface border border-white/10 rounded-xl text-xs font-medium transition-colors"
+              >
+                Gebruik
+              </button>
+            </div>
+            {customPlaylistError && (
+              <p className="text-red-400 text-xs">{customPlaylistError}</p>
+            )}
+            {customPlaylistInput && extractPlaylistId(customPlaylistInput.trim()) === selectedPlaylistId && (
+              <p className="text-green-400 text-xs">✓ Eigen playlist geselecteerd</p>
+            )}
+          </div>
+        </div>
+      )}
+
       {/* Actions */}
       <div className="space-y-3 pb-8">
         {!isHost && (
@@ -154,14 +233,14 @@ export default function Lobby({
 
         {isHost && (
           <>
-            {!allReady && participants.length >= 2 && (
+            {!allReady && participants.length >= 1 && (
               <p className="text-center text-sm text-white/40">
                 Wacht tot alle spelers klaar zijn…
               </p>
             )}
-            {participants.length < 2 && (
+            {participants.length < 1 && (
               <p className="text-center text-sm text-white/40">
-                Minimaal 2 spelers nodig om te starten.
+                Minimaal 1 speler nodig om te starten.
               </p>
             )}
             <button

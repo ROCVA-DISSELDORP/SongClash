@@ -2,12 +2,10 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 
 export default async function HomePage() {
-  if (process.env.NEXT_PUBLIC_SKIP_AUTH !== "true") {
-    const { createClient } = await import("@/lib/supabase/server");
-    const supabase = await createClient();
-    const { data: { user } } = await supabase.auth.getUser();
-    if (user) redirect("/dashboard");
-  }
+  const { createClient } = await import("@/lib/supabase/server");
+  const supabase = await createClient();
+  const { data: { user } } = await supabase.auth.getUser();
+  if (user) redirect("/dashboard");
 
   return (
     <main className="min-h-screen bg-surface text-white flex flex-col items-center justify-center p-6 text-center">

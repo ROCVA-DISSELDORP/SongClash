@@ -27,32 +27,54 @@ export default function MusicPlayer({
   useEffect(() => { supabaseRef.current = createClient(); }, []);
   const playerRef = useRef<SpotifyWebPlayer | TidalWebPlayer | null>(null);
   const [playerError, setPlayerError] = useState<string | null>(null);
+  const [effectiveAccessToken, setEffectiveAccessToken] = useState<string | null>(accessToken);
+  const [playerReady, setPlayerReady] = useState(false);
   const lastRoundRef = useRef<number>(-1);
 
   const handleTrackUnavailable = async (trackId: string) => {
     // Signal to server to skip this track
-    const session = await supabaseRef.current!.auth.getSession();
-    await fetch(
-      `${process.env.NEXT_PUBLIC_SUPABASE_URL}/functions/v1/skip-track`,
-      {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${session.data.session?.access_token}`,
-        },
-        body: JSON.stringify({ room_id: room.id, track_id: trackId }),
-      }
-    );
+    await fetch("/api/skip-track", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ room_id: room.id, track_id: trackId }),
+    });
   };
+
+  useEffect(() => {
+    let cancelled = false;
+
+    const syncAccessToken = async () => {
+      if (!supabaseRef.current) return;
+
+      const { data } = await supabaseRef.current.auth.getSession();
+      const sessionProviderToken = data.session?.provider_token ?? null;
+
+      if (!cancelled) {
+        setEffectiveAccessToken(sessionProviderToken ?? accessToken);
+      }
+    };
+
+    syncAccessToken();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [accessToken]);
 
   // Initialise player once
   useEffect(() => {
-    if (!accessToken || typeof window === "undefined") return;
+    if (!effectiveAccessToken || typeof window === "undefined") return;
+
+    setPlayerError(null);
+    setPlayerReady(false);
 
     const opts = {
-      accessToken,
+      accessToken: effectiveAccessToken,
       onTrackUnavailable: handleTrackUnavailable,
       onError: (msg: string) => setPlayerError(msg),
+      onReady: () => setPlayerReady(true),
     };
 
     if (provider === "spotify") {
@@ -64,16 +86,32 @@ export default function MusicPlayer({
     return () => {
       playerRef.current?.destroy();
       playerRef.current = null;
+      setPlayerReady(false);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [provider, accessToken]);
+  }, [provider, effectiveAccessToken]);
 
-  // Trigger playback when room state changes
+  useEffect(() => {
+    if (room.status !== "playing") return;
+    if (effectiveAccessToken) return;
+
+    if (provider === "spotify") {
+      setPlayerError("Geen Spotify-koppeling gevonden. Log in via Spotify om muziek af te spelen.");
+      return;
+    }
+
+    if (provider === "tidal") {
+      setPlayerError("Geen Tidal-koppeling gevonden. Log in via Tidal om muziek af te spelen.");
+    }
+  }, [room.status, provider, effectiveAccessToken]);
+
+  // Trigger playback when room state changes OR when the player becomes ready
   useEffect(() => {
     if (
       !room.current_track_id ||
       !room.start_timestamp ||
       room.status !== "playing" ||
+      !playerReady ||
       !playerRef.current
     )
       return;
@@ -87,14 +125,32 @@ export default function MusicPlayer({
     const seekMs = Math.max(0, now - startTime);
 
     playerRef.current.play(room.current_track_id, seekMs);
-  }, [room.current_track_id, room.start_timestamp, room.round_number, room.status]);
+  }, [room.current_track_id, room.start_timestamp, room.round_number, room.status, playerReady]);
 
-  // Pause when game ends
+  // Pause when game ends or host pauses
   useEffect(() => {
-    if (room.status !== "playing") {
+    if (room.status !== "playing" || room.is_paused) {
       playerRef.current?.pause();
     }
-  }, [room.status]);
+  }, [room.status, room.is_paused]);
+
+  // Resume when unpaused (re-trigger play from correct position)
+  useEffect(() => {
+    if (
+      !room.is_paused &&
+      room.status === "playing" &&
+      room.current_track_id &&
+      room.start_timestamp &&
+      playerReady &&
+      playerRef.current &&
+      lastRoundRef.current === room.round_number
+    ) {
+      const startTime = new Date(room.start_timestamp).getTime();
+      const seekMs = Math.max(0, Date.now() - startTime);
+      playerRef.current.play(room.current_track_id, seekMs);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [room.is_paused]);
 
   if (playerError) {
     return (
